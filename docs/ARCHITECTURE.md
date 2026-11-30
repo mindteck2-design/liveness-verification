@@ -422,6 +422,7 @@ flowchart LR
 
 ## 14. Related files
 
+- Deep dive — `process_frame` / `analyze` / `apply_frame`: [`INTERNAL_EXECUTION.md`](INTERNAL_EXECUTION.md)
 - Product README: [`README.md`](../README.md)
 - Default config: [`backend/configs/default.yaml`](../backend/configs/default.yaml)
 - UI entry: [`src/liveness/LivenessVerification.jsx`](../src/liveness/LivenessVerification.jsx)

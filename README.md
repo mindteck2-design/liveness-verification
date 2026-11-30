@@ -73,7 +73,8 @@ Browser captures frames → FastAPI `SessionService` → `FramePipeline` (YOLO �
 
 Server verdict is authoritative; the UI does not decide challenge pass/fail locally.
 
-**Full architecture guide (plain language + technical diagrams):** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+**Architecture guide (plain language + diagrams):** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)  
+**Internal execution deep dive** (`process_frame` → `analyze` → `apply_frame`): [`docs/INTERNAL_EXECUTION.md`](docs/INTERNAL_EXECUTION.md)
 
 ## Development
 
