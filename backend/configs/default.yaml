@@ -1,0 +1,39 @@
+app:
+  name: verifly-liveness
+  env: development
+  api_key: change-me-in-production
+  cors_origins:
+    - http://localhost:5173
+    - http://127.0.0.1:5173
+    - http://localhost:3000
+    - http://127.0.0.1:3000
+
+server:
+  host: 0.0.0.0
+  port: 8000
+
+session:
+  challenge_seconds: 12
+  challenge_count: 6
+  align_stable_ms: 1000
+  max_frame_bytes: 2500000
+  max_dimension: 1280
+  frame_min_interval_ms: 80
+
+inference:
+  yolo_weights: backend/models/yolov8n-face.pt
+  face_landmarker: public/models/face_landmarker.task
+  yolo_conf: 0.45
+  yolo_iou: 0.45
+  single_face_only: true
+  spoof_threshold: 0.55
+  min_face_area_ratio: 0.04
+  min_luminance: 45
+  max_luminance: 210
+  min_laplacian_var: 40.0
+
+database:
+  url: sqlite:///./backend/data/liveness.db
+
+storage:
+  artifacts_dir: backend/data/artifacts
