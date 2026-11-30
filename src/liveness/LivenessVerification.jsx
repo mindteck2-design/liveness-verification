@@ -1,69 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFaceLandmarker } from "./useFaceLandmarker";
 import {
-  CHALLENGE_CATALOG,
-  CHALLENGE_COPY,
-  CHALLENGE_SECONDS,
-  STEPS,
-  challengeInstruction,
-  getAverageEAR,
-  getPitchProxy,
-  getYawProxy,
-  isFaceCentered,
-  lightingStatus,
-  resetMotionState,
-  sampleLuminance,
-  shuffleChallenges,
-  updateBlink,
-  updateHeadTurn,
-  updateNod,
-} from "./challenges";
+  capturePortrait,
+  confirmPortrait,
+  createSession,
+  getHealth,
+  postFrameJson,
+  retryChallenge,
+} from "./api";
 import "./liveness.css";
 
-const ALIGN_MS = 1000;
-const CANVAS_W = 720;
-const CANVAS_H = 1280;
-const LIGHTING_SAMPLE_EVERY = 12;
-
-function drawPortraitVideo(ctx, video, canvasWidth, canvasHeight, mirror = false) {
-  const videoAspect = video.videoWidth / video.videoHeight;
-  const canvasAspect = canvasWidth / canvasHeight;
-
-  let drawWidth;
-  let drawHeight;
-  let offsetX;
-  let offsetY;
-
-  if (videoAspect > canvasAspect) {
-    drawHeight = canvasHeight;
-    drawWidth = drawHeight * videoAspect;
-    offsetX = (canvasWidth - drawWidth) / 2;
-    offsetY = 0;
-  } else {
-    drawWidth = canvasWidth;
-    drawHeight = drawWidth / videoAspect;
-    offsetX = 0;
-    offsetY = (canvasHeight - drawHeight) / 2;
-  }
-
-  if (mirror) {
-    ctx.save();
-    ctx.translate(canvasWidth, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, offsetX, offsetY, drawWidth, drawHeight);
-    ctx.restore();
-    return;
-  }
-
-  ctx.drawImage(video, offsetX, offsetY, drawWidth, drawHeight);
-}
-
-function challengeUiState(activeId, passedSet, failedId, id) {
-  if (passedSet.has(id)) return "passed";
-  if (failedId === id) return "failed";
-  if (activeId === id) return "active";
-  return "pending";
-}
+const FRAME_INTERVAL_MS = 120;
 
 function statusLabel(ui) {
   if (ui === "passed") return "Passed";
@@ -72,13 +18,13 @@ function statusLabel(ui) {
   return "Pending";
 }
 
-function sessionLabel(step, error, captured, confirmed) {
+function sessionPill(status, error, confirmed) {
   if (error) return { text: "Session error", tone: "error" };
   if (confirmed) return { text: "Confirmed", tone: "done" };
-  if (captured) return { text: "Portrait captured", tone: "done" };
-  if (step === STEPS.loading) return { text: "Preparing", tone: "" };
-  if (step === STEPS.failed) return { text: "Challenge failed", tone: "error" };
-  if (step === STEPS.verified) return { text: "Ready to capture", tone: "done" };
+  if (status === "captured") return { text: "Portrait captured", tone: "done" };
+  if (status === "verified") return { text: "Ready to capture", tone: "done" };
+  if (status === "challenge_failed") return { text: "Challenge failed", tone: "error" };
+  if (!status || status === "created") return { text: "Preparing", tone: "" };
   return { text: "Live Session", tone: "live" };
 }
 
@@ -133,19 +79,8 @@ function CameraIcon() {
 function RefreshIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M20 12a8 8 0 10-2.3 5.5"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-      <path
-        d="M20 7v5h-5"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M20 12a8 8 0 10-2.3 5.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M20 7v5h-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -154,18 +89,8 @@ function MirrorIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path d="M12 3v18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path
-        d="M9 7H5.5a1 1 0 00-1 1v8a1 1 0 001 1H9"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M15 7h3.5a1 1 0 011 1v8a1 1 0 01-1 1H15"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
+      <path d="M9 7H5.5a1 1 0 00-1 1v8a1 1 0 001 1H9" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M15 7h3.5a1 1 0 011 1v8a1 1 0 01-1 1H15" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -173,13 +98,7 @@ function MirrorIcon() {
 function CheckIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M5 12.5l4.5 4.5L19 7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -187,335 +106,205 @@ function CheckIcon() {
 function DownloadIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 4v10m0 0l-4-4m4 4l4-4"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M5 18h14"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
+      <path d="M12 4v10m0 0l-4-4m4 4l4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 18h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }
 
+function grabFrameDataUrl(video, mirrored) {
+  const w = 480;
+  const h = Math.round((video.videoHeight / video.videoWidth) * w) || 640;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (mirrored) {
+    ctx.translate(w, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(video, 0, 0, w, h);
+  return canvas.toDataURL("image/jpeg", 0.72);
+}
+
 export default function LivenessVerification() {
   const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const animationRef = useRef(null);
-  const capturedRef = useRef(false);
+  const streamRef = useRef(null);
+  const sessionIdRef = useRef(null);
+  const inFlightRef = useRef(false);
   const mirroredRef = useRef(true);
 
-  const stepRef = useRef(STEPS.loading);
-  const orderRef = useRef(shuffleChallenges());
-  const indexRef = useRef(0);
-  const passedRef = useRef(new Set());
-  const failedIdRef = useRef(null);
-  const deadlineRef = useRef(0);
-  const alignSinceRef = useRef(null);
-  const motionRef = useRef(resetMotionState());
-  const frameCountRef = useRef(0);
-
-  const [step, setStep] = useState(STEPS.loading);
-  const [order, setOrder] = useState(() => orderRef.current);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [passedIds, setPassedIds] = useState([]);
-  const [failedId, setFailedId] = useState(null);
-  const [secondsLeft, setSecondsLeft] = useState(CHALLENGE_SECONDS);
-  const [instruction, setInstruction] = useState(CHALLENGE_COPY.loading);
-  const [facePresent, setFacePresent] = useState(false);
-  const [lighting, setLighting] = useState({ level: "ok", message: "" });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [mirrored, setMirrored] = useState(true);
+  const [session, setSession] = useState(null);
   const [capturedImage, setCapturedImage] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [mirrored, setMirrored] = useState(true);
-  const [loopKey, setLoopKey] = useState(0);
-
-  const { landmarkerRef, ready, loading, error } = useFaceLandmarker({
-    videoRef,
-  });
+  const [apiReady, setApiReady] = useState(false);
 
   useEffect(() => {
     mirroredRef.current = mirrored;
   }, [mirrored]);
 
-  const syncInstruction = useCallback((nextStep, idx = indexRef.current) => {
-    if (nextStep === STEPS.challenge) {
-      const id = orderRef.current[idx];
-      setInstruction(
-        challengeInstruction(id, idx, orderRef.current.length)
-      );
-      return;
-    }
-    if (nextStep === STEPS.failed) {
-      setInstruction(CHALLENGE_COPY.timedOut);
-      return;
-    }
-    setInstruction(CHALLENGE_COPY[nextStep] || "");
+  const applySession = useCallback((data) => {
+    setSession(data);
+    sessionIdRef.current = data.session_id;
   }, []);
 
-  const setStepSafe = useCallback(
-    (next) => {
-      stepRef.current = next;
-      setStep(next);
-      syncInstruction(next);
-    },
-    [syncInstruction]
-  );
-
-  const beginChallengeAt = useCallback(
-    (idx) => {
-      indexRef.current = idx;
-      setActiveIndex(idx);
-      failedIdRef.current = null;
-      setFailedId(null);
-      motionRef.current = resetMotionState();
-      deadlineRef.current = performance.now() + CHALLENGE_SECONDS * 1000;
-      setSecondsLeft(CHALLENGE_SECONDS);
-      stepRef.current = STEPS.challenge;
-      setStep(STEPS.challenge);
-      syncInstruction(STEPS.challenge, idx);
-    },
-    [syncInstruction]
-  );
-
-  const passCurrentChallenge = useCallback(() => {
-    const id = orderRef.current[indexRef.current];
-    passedRef.current.add(id);
-    setPassedIds([...passedRef.current]);
-
-    const next = indexRef.current + 1;
-    if (next >= orderRef.current.length) {
-      deadlineRef.current = 0;
-      setStepSafe(STEPS.verified);
-      return;
-    }
-    beginChallengeAt(next);
-  }, [beginChallengeAt, setStepSafe]);
-
-  const failCurrentChallenge = useCallback(() => {
-    const id = orderRef.current[indexRef.current];
-    failedIdRef.current = id;
-    setFailedId(id);
-    deadlineRef.current = 0;
-    setStepSafe(STEPS.failed);
-  }, [setStepSafe]);
-
-  const retryFailedChallenge = useCallback(() => {
-    if (stepRef.current !== STEPS.failed) return;
-    beginChallengeAt(indexRef.current);
-    setLoopKey((k) => k + 1);
-  }, [beginChallengeAt]);
-
-  useEffect(() => {
-    if (error) {
-      setStepSafe(STEPS.loading);
-      setInstruction(CHALLENGE_COPY.failed);
-      return;
-    }
-    if (ready && stepRef.current === STEPS.loading) {
-      setStepSafe(STEPS.aligning);
-    }
-  }, [ready, error, setStepSafe]);
-
-  // Countdown tick while a challenge is active
-  useEffect(() => {
-    if (step !== STEPS.challenge) return undefined;
-    const tick = () => {
-      const left = Math.max(
-        0,
-        Math.ceil((deadlineRef.current - performance.now()) / 1000)
-      );
-      setSecondsLeft(left);
-    };
-    tick();
-    const id = setInterval(tick, 200);
-    return () => clearInterval(id);
-  }, [step, activeIndex, loopKey]);
-
-  useEffect(() => {
-    if (!ready || capturedImage) return undefined;
-    if (step === STEPS.failed) return undefined;
-
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return undefined;
-
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    let lastUiFace = null;
-
-    const detect = () => {
-      if (capturedRef.current) return;
-
-      if (!video || video.readyState < 2 || !landmarkerRef.current) {
-        animationRef.current = requestAnimationFrame(detect);
-        return;
-      }
-
-      canvas.width = CANVAS_W;
-      canvas.height = CANVAS_H;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawPortraitVideo(
-        ctx,
-        video,
-        canvas.width,
-        canvas.height,
-        mirroredRef.current
-      );
-
-      frameCountRef.current += 1;
-      if (frameCountRef.current % LIGHTING_SAMPLE_EVERY === 0) {
-        const luma = sampleLuminance(ctx, canvas.width, canvas.height);
-        const next = lightingStatus(luma);
-        setLighting((prev) =>
-          prev.level === next.level && prev.message === next.message
-            ? prev
-            : next
-        );
-      }
-
-      const results = landmarkerRef.current.detectForVideo(
-        video,
-        performance.now()
-      );
-
-      const landmarks = results.faceLandmarks?.[0];
-      const currentStep = stepRef.current;
-
-      if (!landmarks) {
-        alignSinceRef.current = null;
-        if (lastUiFace !== false) {
-          lastUiFace = false;
-          setFacePresent(false);
-        }
-        if (
-          currentStep === STEPS.aligning ||
-          currentStep === STEPS.challenge
-        ) {
-          setInstruction(CHALLENGE_COPY.noFace);
-        }
-        animationRef.current = requestAnimationFrame(detect);
-        return;
-      }
-
-      if (lastUiFace !== true) {
-        lastUiFace = true;
-        setFacePresent(true);
-      }
-
-      if (currentStep === STEPS.aligning) {
-        if (isFaceCentered(landmarks) && lightingStatus(
-          sampleLuminance(ctx, canvas.width, canvas.height)
-        ).level === "ok") {
-          if (alignSinceRef.current == null) {
-            alignSinceRef.current = performance.now();
-          } else if (performance.now() - alignSinceRef.current >= ALIGN_MS) {
-            beginChallengeAt(0);
-          } else {
-            setInstruction(CHALLENGE_COPY.aligning);
-          }
-        } else {
-          alignSinceRef.current = null;
-          setInstruction(CHALLENGE_COPY.aligning);
-        }
-      } else if (currentStep === STEPS.challenge) {
-        if (performance.now() > deadlineRef.current) {
-          failCurrentChallenge();
-          animationRef.current = requestAnimationFrame(detect);
-          return;
-        }
-
-        const id = orderRef.current[indexRef.current];
-        setInstruction(
-          challengeInstruction(id, indexRef.current, orderRef.current.length)
-        );
-
-        let passed = false;
-        if (id === "blink") {
-          passed = updateBlink(motionRef.current, getAverageEAR(landmarks));
-        } else if (id === "nod") {
-          passed = updateNod(motionRef.current, getPitchProxy(landmarks));
-        } else if (id === "turnLeft") {
-          passed = updateHeadTurn(
-            motionRef.current,
-            getYawProxy(landmarks),
-            "left"
-          );
-        } else if (id === "turnRight") {
-          passed = updateHeadTurn(
-            motionRef.current,
-            getYawProxy(landmarks),
-            "right"
-          );
-        }
-
-        if (passed) {
-          passCurrentChallenge();
-        }
-      } else if (currentStep === STEPS.verified) {
-        setInstruction(CHALLENGE_COPY.verified);
-      }
-
-      animationRef.current = requestAnimationFrame(detect);
-    };
-
-    animationRef.current = requestAnimationFrame(detect);
-
-    return () => {
-      cancelAnimationFrame(animationRef.current);
-    };
-  }, [
-    ready,
-    landmarkerRef,
-    capturedImage,
-    loopKey,
-    step,
-    beginChallengeAt,
-    failCurrentChallenge,
-    passCurrentChallenge,
-  ]);
-
-  const capturePhoto = () => {
-    if (stepRef.current !== STEPS.verified) return;
-    if (passedRef.current.size < orderRef.current.length) return;
-    const video = videoRef.current;
-    if (!video) return;
-
-    const captureCanvas = document.createElement("canvas");
-    captureCanvas.width = CANVAS_W;
-    captureCanvas.height = CANVAS_H;
-    const ctx = captureCanvas.getContext("2d");
-    drawPortraitVideo(
-      ctx,
-      video,
-      captureCanvas.width,
-      captureCanvas.height,
-      mirroredRef.current
-    );
-    const dataUrl = captureCanvas.toDataURL("image/jpeg", 0.92);
-    capturedRef.current = true;
-    cancelAnimationFrame(animationRef.current);
-    setConfirmed(false);
-    setCapturedImage(dataUrl);
-    setInstruction("Review your portrait, then confirm or retake");
-  };
-
-  const retakePhoto = () => {
-    capturedRef.current = false;
+  const startSession = useCallback(async (signal) => {
+    setLoading(true);
+    setError(null);
     setCapturedImage(null);
     setConfirmed(false);
-    setInstruction(CHALLENGE_COPY.verified);
-    setLoopKey((k) => k + 1);
+    try {
+      const health = await getHealth();
+      if (signal?.aborted) return;
+      setApiReady(!!health?.models);
+      const data = await createSession();
+      if (signal?.aborted) return;
+      applySession(data);
+
+      // Stop any previous stream before opening a new one (avoids play() AbortError)
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: 720, height: 1280 },
+        audio: false,
+      });
+      if (signal?.aborted) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        try {
+          await video.play();
+        } catch (playErr) {
+          // React StrictMode remount / new load can abort play — ignore that race
+          if (playErr?.name !== "AbortError") throw playErr;
+        }
+      }
+      if (!signal?.aborted) setLoading(false);
+    } catch (err) {
+      if (signal?.aborted) return;
+      console.error(err);
+      setError(err.message || "Failed to start liveness session");
+      setLoading(false);
+    }
+  }, [applySession]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    startSession(controller.signal);
+    return () => {
+      controller.abort();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      if (videoRef.current) videoRef.current.srcObject = null;
+    };
+  }, [startSession]);
+
+  // Server-authoritative frame loop
+  useEffect(() => {
+    if (loading || error || capturedImage || !sessionIdRef.current) return undefined;
+
+    const tick = async () => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || inFlightRef.current) return;
+      if (session?.status === "challenge_failed") return;
+      if (session?.status === "confirmed") return;
+
+      inFlightRef.current = true;
+      try {
+        const dataUrl = grabFrameDataUrl(video, mirroredRef.current);
+        const next = await postFrameJson(
+          sessionIdRef.current,
+          dataUrl,
+          Date.now()
+        );
+        applySession(next);
+      } catch (err) {
+        console.error(err);
+        setError(err.message || "Frame processing failed");
+      } finally {
+        inFlightRef.current = false;
+      }
+    };
+
+    let cancelled = false;
+    let timer = null;
+    const loop = async () => {
+      if (cancelled) return;
+      await tick();
+      if (!cancelled) timer = setTimeout(loop, FRAME_INTERVAL_MS);
+    };
+    timer = setTimeout(loop, FRAME_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [loading, error, capturedImage, session?.status, applySession]);
+
+  const onCapture = async () => {
+    if (session?.status !== "verified") return;
+    const video = videoRef.current;
+    if (!video || !sessionIdRef.current) return;
+    const dataUrl = grabFrameDataUrl(video, mirroredRef.current);
+    try {
+      const next = await capturePortrait(sessionIdRef.current, dataUrl);
+      applySession(next);
+      setCapturedImage(dataUrl);
+      setConfirmed(false);
+    } catch (err) {
+      setError(err.message || "Capture failed");
+    }
   };
 
-  const confirmPhoto = () => {
-    if (!capturedImage) return;
-    setConfirmed(true);
-    setInstruction("Portrait confirmed for verification");
+  const onRetake = async () => {
+    setCapturedImage(null);
+    setConfirmed(false);
+    // Stay verified — server still verified; just clear local preview
+    setSession((s) =>
+      s
+        ? {
+            ...s,
+            status: "verified",
+            instruction: "Liveness verified — you may capture a portrait",
+          }
+        : s
+    );
+  };
+
+  const onConfirm = async () => {
+    if (!sessionIdRef.current) return;
+    try {
+      const next = await confirmPortrait(sessionIdRef.current);
+      applySession(next);
+      setConfirmed(true);
+    } catch (err) {
+      setError(err.message || "Confirm failed");
+    }
+  };
+
+  const onRetry = async () => {
+    if (!sessionIdRef.current) return;
+    try {
+      const next = await retryChallenge(sessionIdRef.current);
+      applySession(next);
+      setError(null);
+    } catch (err) {
+      setError(err.message || "Retry failed");
+    }
+  };
+
+  const onRestart = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    startSession(undefined);
   };
 
   const downloadPortrait = () => {
@@ -526,48 +315,26 @@ export default function LivenessVerification() {
     a.click();
   };
 
-  const restartSession = () => {
-    capturedRef.current = false;
-    setCapturedImage(null);
-    setConfirmed(false);
-    const nextOrder = shuffleChallenges();
-    orderRef.current = nextOrder;
-    setOrder(nextOrder);
-    indexRef.current = 0;
-    setActiveIndex(0);
-    passedRef.current = new Set();
-    setPassedIds([]);
-    failedIdRef.current = null;
-    setFailedId(null);
-    deadlineRef.current = 0;
-    alignSinceRef.current = null;
-    motionRef.current = resetMotionState();
-    setSecondsLeft(CHALLENGE_SECONDS);
-    setLighting({ level: "ok", message: "" });
-    if (ready) {
-      setStepSafe(STEPS.aligning);
-      setLoopKey((k) => k + 1);
-    } else {
-      setStepSafe(STEPS.loading);
-    }
-  };
-
-  const verified = step === STEPS.verified;
-  const session = sessionLabel(step, error, !!capturedImage, confirmed);
-  const showLive = !capturedImage;
-  const activeId =
-    step === STEPS.challenge || step === STEPS.failed
-      ? order[activeIndex]
+  const status = session?.status;
+  const challenges = session?.challenges || [];
+  const instruction = error || session?.instruction || "Preparing camera…";
+  const secondsLeft = session?.seconds_left ?? 0;
+  const lighting =
+    session?.quality && session.quality.level !== "ok"
+      ? session.quality
       : null;
-  const passedSet = new Set(passedIds);
-  const timerActive = step === STEPS.challenge;
+  const verified = status === "verified";
+  const failed = status === "challenge_failed";
+  const showLive = !capturedImage;
+  const sessionUi = sessionPill(status, error, confirmed);
+  const timerActive = status === "challenge_active";
   const timerUrgent = timerActive && secondsLeft <= 3;
 
   let ovalClass = "lv-oval";
   if (verified) ovalClass += " is-verified";
-  else if (step === STEPS.challenge) ovalClass += " is-active";
-  else if (step === STEPS.failed) ovalClass += " is-failed";
-  else if (facePresent) ovalClass += " is-tracking";
+  else if (status === "challenge_active") ovalClass += " is-active";
+  else if (failed) ovalClass += " is-failed";
+  else if (session?.face_present) ovalClass += " is-tracking";
 
   return (
     <div className="lv">
@@ -580,16 +347,17 @@ export default function LivenessVerification() {
         <div className="lv-session" role="status">
           <span
             className={`lv-session-dot ${
-              session.tone === "live"
+              sessionUi.tone === "live"
                 ? "is-live"
-                : session.tone === "error"
+                : sessionUi.tone === "error"
                   ? "is-error"
-                  : session.tone === "done"
+                  : sessionUi.tone === "done"
                     ? "is-done"
                     : ""
             }`}
           />
-          {session.text}
+          {sessionUi.text}
+          {apiReady ? "" : ""}
         </div>
       </header>
 
@@ -603,63 +371,58 @@ export default function LivenessVerification() {
               <div>
                 <h2>Complete all challenges</h2>
                 <p>
-                  Challenges are shuffled each session. Pass each one before the
-                  timer ends to unlock capture.
+                  Server-authored challenges (YOLO + landmarks). Pass each before
+                  the timer ends to unlock capture.
                 </p>
               </div>
             </div>
 
             <ol className="lv-challenges">
-              {order.map((id, i) => {
-                const meta = CHALLENGE_CATALOG[id];
-                const ui = challengeUiState(activeId, passedSet, failedId, id);
-                return (
-                  <li
-                    key={`${id}-${i}`}
-                    className={`lv-challenge ${
-                      ui === "active"
+              {challenges.map((c) => (
+                <li
+                  key={`${c.id}-${c.index}`}
+                  className={`lv-challenge ${
+                    c.state === "active"
+                      ? "is-active"
+                      : c.state === "passed"
+                        ? "is-passed"
+                        : c.state === "failed"
+                          ? "is-failed"
+                          : ""
+                  }`}
+                >
+                  <span className="lv-challenge-index" aria-hidden="true">
+                    {c.state === "passed" ? <CheckIcon /> : c.index + 1}
+                  </span>
+                  <div className="lv-challenge-meta">
+                    <span className="lv-challenge-title">{c.title}</span>
+                    <span className="lv-challenge-desc">{c.desc}</span>
+                  </div>
+                  <span
+                    className={`lv-badge ${
+                      c.state === "active"
                         ? "is-active"
-                        : ui === "passed"
+                        : c.state === "passed"
                           ? "is-passed"
-                          : ui === "failed"
+                          : c.state === "failed"
                             ? "is-failed"
                             : ""
                     }`}
                   >
-                    <span className="lv-challenge-index" aria-hidden="true">
-                      {ui === "passed" ? <CheckIcon /> : i + 1}
-                    </span>
-                    <div className="lv-challenge-meta">
-                      <span className="lv-challenge-title">{meta.title}</span>
-                      <span className="lv-challenge-desc">{meta.desc}</span>
-                    </div>
-                    <span
-                      className={`lv-badge ${
-                        ui === "active"
-                          ? "is-active"
-                          : ui === "passed"
-                            ? "is-passed"
-                            : ui === "failed"
-                              ? "is-failed"
-                              : ""
-                      }`}
-                    >
-                      {statusLabel(ui)}
-                    </span>
-                  </li>
-                );
-              })}
+                    {statusLabel(c.state)}
+                  </span>
+                </li>
+              ))}
             </ol>
 
             <div className="lv-hint">
-              <strong>Tip.</strong> Order is random. Complete the active
-              challenge before the timer runs out — you can retry a failed step
-              without restarting the whole session.
+              <strong>Enterprise mode.</strong> Face detection runs on the API
+              with YOLO; blink/nod/turn and anti-spoof are scored server-side.
             </div>
           </aside>
 
           <section className="lv-stage-col">
-            {lighting.level !== "ok" && showLive && (
+            {lighting && showLive && (
               <div className={`lv-lighting is-${lighting.level}`} role="status">
                 {lighting.message}
               </div>
@@ -668,25 +431,24 @@ export default function LivenessVerification() {
             <div className="lv-stage">
               <video
                 ref={videoRef}
-                className="lv-video"
+                className="lv-video-live"
                 playsInline
                 muted
                 autoPlay
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  transform: mirrored ? "scaleX(-1)" : "none",
+                }}
               />
+              <div className="lv-vignette" aria-hidden="true" />
+              {showLive && <div className={ovalClass} aria-hidden="true" />}
 
-              {showLive ? (
+              {!showLive && (
                 <>
-                  <canvas ref={canvasRef} className="lv-canvas" />
-                  <div className="lv-vignette" aria-hidden="true" />
-                  <div className={ovalClass} aria-hidden="true" />
-                </>
-              ) : (
-                <>
-                  <canvas
-                    ref={canvasRef}
-                    className="lv-canvas"
-                    style={{ visibility: "hidden" }}
-                  />
                   <img
                     src={capturedImage}
                     alt="Captured portrait"
@@ -711,7 +473,6 @@ export default function LivenessVerification() {
                   className={`lv-stage-tool ${mirrored ? "is-on" : ""}`}
                   onClick={() => setMirrored((v) => !v)}
                   aria-pressed={mirrored}
-                  aria-label={mirrored ? "Disable mirror" : "Mirror face"}
                   title={mirrored ? "Mirror on" : "Mirror off"}
                 >
                   <MirrorIcon />
@@ -719,40 +480,33 @@ export default function LivenessVerification() {
                 <button
                   type="button"
                   className="lv-stage-tool"
-                  onClick={restartSession}
-                  aria-label="Restart liveness check"
+                  onClick={onRestart}
                   title="Restart"
                 >
                   <RefreshIcon />
                 </button>
               </div>
 
-              {(loading || step === STEPS.loading) && !error && showLive && (
+              {loading && (
                 <div className="lv-loader">
                   <div className="lv-spinner" />
-                  <span>Preparing camera…</span>
+                  <span>Connecting to liveness API…</span>
                 </div>
               )}
             </div>
 
             <p
-              className={`lv-instruction ${
-                error || step === STEPS.failed ? "is-error" : ""
-              }`}
+              className={`lv-instruction ${error || failed ? "is-error" : ""}`}
               role="status"
               aria-live="polite"
             >
-              {!error && step !== STEPS.failed && <EyeIcon />}
+              {!error && !failed && <EyeIcon />}
               {instruction}
             </p>
 
             <div className="lv-actions">
-              {step === STEPS.failed && showLive ? (
-                <button
-                  type="button"
-                  className="lv-btn lv-btn-primary"
-                  onClick={retryFailedChallenge}
-                >
+              {failed && showLive ? (
+                <button type="button" className="lv-btn lv-btn-primary" onClick={onRetry}>
                   <RefreshIcon />
                   Retry this challenge
                 </button>
@@ -761,7 +515,7 @@ export default function LivenessVerification() {
                   type="button"
                   className="lv-btn lv-btn-primary"
                   disabled={!verified}
-                  onClick={capturePhoto}
+                  onClick={onCapture}
                 >
                   <CameraIcon />
                   Capture Portrait
@@ -771,7 +525,7 @@ export default function LivenessVerification() {
                   <button
                     type="button"
                     className="lv-btn lv-btn-secondary"
-                    onClick={retakePhoto}
+                    onClick={onRetake}
                     disabled={confirmed}
                   >
                     <RefreshIcon />
@@ -781,7 +535,7 @@ export default function LivenessVerification() {
                     <button
                       type="button"
                       className="lv-btn lv-btn-primary"
-                      onClick={confirmPhoto}
+                      onClick={onConfirm}
                     >
                       <CheckIcon />
                       Confirm
