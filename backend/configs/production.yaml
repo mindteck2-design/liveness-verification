@@ -1,6 +1,5 @@
 app:
   env: production
-  api_key: ${VERIFLY_API_KEY}
   cors_origins:
     - ${VERIFLY_CORS_ORIGIN}
 

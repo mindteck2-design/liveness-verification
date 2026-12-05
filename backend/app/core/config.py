@@ -5,11 +5,13 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG = ROOT / "backend" / "configs" / "default.yaml"
+DEV_ADMIN_USERNAME = "admin"
+DEV_ADMIN_PASSWORD = "VeriflyDev!2026"
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -25,24 +27,28 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_name: str = "verifly-liveness"
     app_env: str = "development"
-    api_key: str = "change-me-in-production"
     cors_origins: list[str] = Field(
         default_factory=lambda: [
             "http://localhost:5173",
             "http://127.0.0.1:5173",
             "http://localhost:3000",
             "http://127.0.0.1:3000",
-        ]
+        ],
+        validation_alias=AliasChoices("VERIFLY_CORS_ORIGINS", "CORS_ORIGINS"),
     )
 
-    host: str = "0.0.0.0"
-    port: int = 8000
+    host: str = Field(
+        default="0.0.0.0",
+        validation_alias=AliasChoices("VERIFLY_HOST", "HOST"),
+    )
+    port: int = Field(default=8000, validation_alias=AliasChoices("VERIFLY_PORT", "PORT"))
 
-    challenge_seconds: int = 10
+    challenge_seconds: int = 20
     challenge_count: int = 6
     align_stable_ms: int = 1000
     max_frame_bytes: int = 2_500_000
@@ -60,8 +66,26 @@ class Settings(BaseSettings):
     max_luminance: float = 210.0
     min_laplacian_var: float = 40.0
 
-    database_url: str = "sqlite:///./backend/data/liveness.db"
-    artifacts_dir: str = "backend/data/artifacts"
+    database_url: str = Field(
+        default="sqlite:///./backend/data/liveness.db",
+        validation_alias=AliasChoices("VERIFLY_DATABASE_URL", "DATABASE_URL"),
+    )
+    artifacts_dir: str = Field(
+        default="backend/data/artifacts",
+        validation_alias=AliasChoices("VERIFLY_ARTIFACTS_DIR", "ARTIFACTS_DIR"),
+    )
+    seed_demo_data: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("SEED_DEMO_DATA", "VERIFLY_SEED_DEMO_DATA"),
+    )
+    admin_username: str = Field(
+        default="",
+        validation_alias=AliasChoices("VERIFLY_ADMIN_USERNAME", "ADMIN_USERNAME"),
+    )
+    admin_password: str = Field(
+        default="",
+        validation_alias=AliasChoices("VERIFLY_ADMIN_PASSWORD", "ADMIN_PASSWORD"),
+    )
 
     @property
     def yolo_weights_path(self) -> Path:
@@ -89,11 +113,10 @@ def _from_yaml(cfg: dict[str, Any]) -> dict[str, Any]:
     return {
         "app_name": app.get("name", "verifly-liveness"),
         "app_env": app.get("env", "development"),
-        "api_key": app.get("api_key", "change-me-in-production"),
         "cors_origins": app.get("cors_origins"),
         "host": server.get("host", "0.0.0.0"),
         "port": server.get("port", 8000),
-        "challenge_seconds": session.get("challenge_seconds", 10),
+        "challenge_seconds": session.get("challenge_seconds", 20),
         "challenge_count": session.get("challenge_count", 6),
         "align_stable_ms": session.get("align_stable_ms", 1000),
         "max_frame_bytes": session.get("max_frame_bytes", 2_500_000),
@@ -119,5 +142,14 @@ def _from_yaml(cfg: dict[str, Any]) -> dict[str, Any]:
 @lru_cache
 def get_settings() -> Settings:
     yaml_data = _from_yaml(_load_yaml(DEFAULT_CONFIG))
-    # Environment / .env overrides YAML defaults
+    environment_settings = Settings()
+    for field_name in environment_settings.model_fields_set:
+        yaml_data[field_name] = getattr(environment_settings, field_name)
+    if (
+        str(yaml_data.get("app_env", "")).lower() == "development"
+        and not yaml_data.get("admin_username")
+        and not yaml_data.get("admin_password")
+    ):
+        yaml_data["admin_username"] = DEV_ADMIN_USERNAME
+        yaml_data["admin_password"] = DEV_ADMIN_PASSWORD
     return Settings(**{k: v for k, v in yaml_data.items() if v is not None})

@@ -83,6 +83,16 @@ class SessionService:
         frame_bgr: np.ndarray,
     ) -> dict[str, Any]:
         row = self.get_session(db, session_id)
+
+        if row.status in {
+            SessionStatus.VERIFIED.value,
+            SessionStatus.CAPTURED.value,
+            SessionStatus.CONFIRMED.value,
+            SessionStatus.CHALLENGE_FAILED.value,
+            SessionStatus.EXPIRED.value,
+        }:
+            return self.to_public(row)
+
         now = int(time.time() * 1000)
 
         if row.last_frame_at_ms and now - row.last_frame_at_ms < self.settings.frame_min_interval_ms:

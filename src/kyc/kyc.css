@@ -1,0 +1,118 @@
+.kyc-login-layout {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 8% 8%, rgba(56, 189, 176, 0.12), transparent 34%),
+    linear-gradient(145deg, #f5f8fc 0%, #edf3f7 100%);
+}
+
+.kyc-login-row {
+  min-height: 100vh;
+  padding: 32px 24px;
+}
+
+.kyc-login-shell {
+  width: 100%;
+  max-width: 1120px;
+}
+
+.kyc-login-card {
+  overflow: hidden;
+  border: 1px solid rgba(203, 213, 225, 0.75);
+  border-radius: 24px;
+  box-shadow: 0 24px 70px rgba(20, 42, 63, 0.12);
+}
+
+.kyc-login-card > .ant-card-body {
+  padding: 0;
+}
+
+.kyc-login-form-panel {
+  height: 100%;
+  justify-content: center;
+  padding: clamp(28px, 5vw, 60px);
+}
+
+.kyc-login-form-panel .ant-form-item {
+  margin-bottom: 22px;
+}
+
+.kyc-login-form-panel .ant-input-affix-wrapper-lg,
+.kyc-login-form-panel .ant-input-lg {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+.kyc-login-form-panel .ant-btn-lg {
+  height: 48px;
+}
+
+.kyc-login-promo {
+  height: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: #eaf2f3;
+}
+
+.kyc-login-art {
+  position: relative;
+  height: clamp(260px, 34vw, 420px);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 72% 25%, rgba(255, 255, 255, 0.8), transparent 28%),
+    radial-gradient(ellipse at 15% 92%, rgba(20, 184, 166, 0.65), transparent 42%),
+    linear-gradient(135deg, #d9f2ed 0%, #a9d9dc 48%, #789ec3 100%);
+}
+
+.kyc-login-art::before,
+.kyc-login-art::after {
+  position: absolute;
+  content: "";
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  border-radius: 50%;
+  transform: rotate(-28deg);
+}
+
+.kyc-login-art::before {
+  width: 125%;
+  height: 78%;
+  top: 19%;
+  left: 13%;
+  box-shadow: 0 0 0 28px rgba(255, 255, 255, 0.08), 0 0 0 56px rgba(255, 255, 255, 0.06);
+}
+
+.kyc-login-art::after {
+  width: 54%;
+  height: 120%;
+  top: -48%;
+  left: -20%;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.kyc-login-promo .ant-card-cover img {
+  display: block;
+  height: clamp(260px, 34vw, 420px);
+  object-fit: cover;
+}
+
+.kyc-login-promo > .ant-card-body {
+  padding: 28px 32px 36px;
+}
+
+@media (max-width: 767px) {
+  .kyc-login-row {
+    padding: 16px;
+  }
+
+  .kyc-login-card {
+    border-radius: 18px;
+  }
+
+  .kyc-login-form-panel {
+    padding: 30px 24px;
+  }
+
+  .kyc-login-art {
+    height: 220px;
+  }
+}

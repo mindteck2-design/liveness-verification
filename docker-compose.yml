@@ -8,6 +8,7 @@ services:
     environment:
       VERIFLY_API_KEY: ${VERIFLY_API_KEY:-change-me-in-production}
       VERIFLY_CORS_ORIGIN: ${VERIFLY_CORS_ORIGIN:-http://localhost:5173}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
     volumes:
       - ./backend/data:/app/backend/data
       - ./backend/models:/app/backend/models

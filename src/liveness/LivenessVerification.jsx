@@ -1,5 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Alert,
+  Avatar,
+  Button,
+  Card,
+  Layout,
+  Space,
+  Spin,
+  Steps,
+  Tag,
+  Typography,
+} from "antd";
+import {
+  CameraOutlined,
+  CheckCircleFilled,
+  DownloadOutlined,
+  EyeOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+  SwapOutlined,
+} from "@ant-design/icons";
+import {
   capturePortrait,
   confirmPortrait,
   createSession,
@@ -11,105 +32,15 @@ import "./liveness.css";
 
 const FRAME_INTERVAL_MS = 120;
 
-function statusLabel(ui) {
-  if (ui === "passed") return "Passed";
-  if (ui === "active") return "Active";
-  if (ui === "failed") return "Failed";
-  return "Pending";
-}
-
 function sessionPill(status, error, confirmed) {
   if (error) return { text: "Session error", tone: "error" };
   if (confirmed) return { text: "Confirmed", tone: "done" };
   if (status === "captured") return { text: "Portrait captured", tone: "done" };
   if (status === "verified") return { text: "Ready to capture", tone: "done" };
   if (status === "challenge_failed") return { text: "Challenge failed", tone: "error" };
+  if (status === "expired") return { text: "Liveness paused", tone: "error" };
   if (!status || status === "created") return { text: "Preparing", tone: "" };
   return { text: "Live Session", tone: "live" };
-}
-
-function ShieldIcon() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 3l7 3v5c0 4.5-2.9 8.4-7 9.8C7.9 19.4 5 15.5 5 11V6l7-3z"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M9.2 12.2l1.8 1.8 3.8-4"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function EyeIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.7" />
-    </svg>
-  );
-}
-
-function CameraIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4 8h3l1.5-2h7L17 8h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="13" r="3.2" stroke="currentColor" strokeWidth="1.7" />
-    </svg>
-  );
-}
-
-function RefreshIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M20 12a8 8 0 10-2.3 5.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M20 7v5h-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function MirrorIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 3v18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <path d="M9 7H5.5a1 1 0 00-1 1v8a1 1 0 001 1H9" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      <path d="M15 7h3.5a1 1 0 011 1v8a1 1 0 01-1 1H15" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function DownloadIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 4v10m0 0l-4-4m4 4l4-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 18h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
 }
 
 function grabFrameDataUrl(video, mirrored) {
@@ -127,7 +58,14 @@ function grabFrameDataUrl(video, mirrored) {
   return canvas.toDataURL("image/jpeg", 0.72);
 }
 
-export default function LivenessVerification() {
+export default function LivenessVerification({
+  initialSession = null,
+  caseReference = "",
+  customerName = "",
+  assistedBy = "",
+  onExit,
+  onComplete,
+}) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const sessionIdRef = useRef(null);
@@ -140,7 +78,6 @@ export default function LivenessVerification() {
   const [session, setSession] = useState(null);
   const [capturedImage, setCapturedImage] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
-  const [apiReady, setApiReady] = useState(false);
 
   useEffect(() => {
     mirroredRef.current = mirrored;
@@ -152,15 +89,10 @@ export default function LivenessVerification() {
   }, []);
 
   const startSession = useCallback(async (signal) => {
-    setLoading(true);
-    setError(null);
-    setCapturedImage(null);
-    setConfirmed(false);
     try {
-      const health = await getHealth();
+      await getHealth();
       if (signal?.aborted) return;
-      setApiReady(!!health?.models);
-      const data = await createSession();
+      const data = initialSession || (await createSession());
       if (signal?.aborted) return;
       applySession(data);
 
@@ -194,22 +126,39 @@ export default function LivenessVerification() {
       setError(err.message || "Failed to start liveness session");
       setLoading(false);
     }
-  }, [applySession]);
+  }, [applySession, initialSession]);
 
   useEffect(() => {
     const controller = new AbortController();
-    startSession(controller.signal);
+    const video = videoRef.current;
+    const startupTimer = window.setTimeout(() => {
+      void startSession(controller.signal);
+    }, 0);
     return () => {
+      window.clearTimeout(startupTimer);
       controller.abort();
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
-      if (videoRef.current) videoRef.current.srcObject = null;
+      window.speechSynthesis?.cancel();
+      if (video) video.srcObject = null;
     };
   }, [startSession]);
 
   // Server-authoritative frame loop
   useEffect(() => {
-    if (loading || error || capturedImage || !sessionIdRef.current) return undefined;
+    if (
+      loading ||
+      error ||
+      capturedImage ||
+      session?.status === "verified" ||
+      session?.status === "captured" ||
+      session?.status === "confirmed" ||
+      session?.status === "challenge_failed" ||
+      session?.status === "expired" ||
+      !sessionIdRef.current
+    ) {
+      return undefined;
+    }
 
     const tick = async () => {
       const video = videoRef.current;
@@ -301,9 +250,17 @@ export default function LivenessVerification() {
   };
 
   const onRestart = () => {
+    if (onExit) {
+      onExit();
+      return;
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    setLoading(true);
+    setError(null);
+    setCapturedImage(null);
+    setConfirmed(false);
     startSession(undefined);
   };
 
@@ -313,6 +270,14 @@ export default function LivenessVerification() {
     a.href = capturedImage;
     a.download = `verifly-portrait-${Date.now()}.jpg`;
     a.click();
+  };
+
+  const speakInstruction = () => {
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(instruction);
+    utterance.rate = 0.85;
+    window.speechSynthesis.speak(utterance);
   };
 
   const status = session?.status;
@@ -329,6 +294,9 @@ export default function LivenessVerification() {
   const sessionUi = sessionPill(status, error, confirmed);
   const timerActive = status === "challenge_active";
   const timerUrgent = timerActive && secondsLeft <= 3;
+  const activeChallengeIndex = challenges.findIndex(
+    (challenge) => challenge.state === "active" || challenge.state === "failed"
+  );
 
   let ovalClass = "lv-oval";
   if (verified) ovalClass += " is-verified";
@@ -337,95 +305,90 @@ export default function LivenessVerification() {
   else if (session?.face_present) ovalClass += " is-tracking";
 
   return (
-    <div className="lv">
-      <header className="lv-header">
+    <Layout className={`lv ${initialSession ? "lv-senior" : ""}`}>
+      <Layout.Header className="lv-header">
         <div className="lv-brand-row">
-          <span className="lv-logo">verifly</span>
+          <Typography.Text className="lv-logo" strong>verifly</Typography.Text>
           <span className="lv-brand-divider" aria-hidden="true" />
-          <span className="lv-brand-label">Live access check</span>
+          <Typography.Text className="lv-brand-label" type="secondary">
+            {initialSession ? "Senior Citizen KYC" : "Live access check"}
+          </Typography.Text>
         </div>
-        <div className="lv-session" role="status">
-          <span
-            className={`lv-session-dot ${
-              sessionUi.tone === "live"
-                ? "is-live"
-                : sessionUi.tone === "error"
-                  ? "is-error"
-                  : sessionUi.tone === "done"
-                    ? "is-done"
-                    : ""
-            }`}
-          />
+        <Tag
+          color={
+            sessionUi.tone === "error"
+              ? "error"
+              : sessionUi.tone === "done"
+                ? "success"
+                : sessionUi.tone === "live"
+                  ? "processing"
+                  : "default"
+          }
+          role="status"
+        >
           {sessionUi.text}
-          {apiReady ? "" : ""}
-        </div>
-      </header>
+        </Tag>
+      </Layout.Header>
 
-      <div className="lv-main">
-        <div className="lv-card">
+      <Layout.Content className="lv-main">
+        <Card className="lv-card" size="small">
           <aside className="lv-rail">
             <div className="lv-rail-intro">
-              <div className="lv-shield">
-                <ShieldIcon />
-              </div>
+              <Avatar
+                className="lv-shield"
+                shape="square"
+                icon={<SafetyCertificateOutlined />}
+              />
               <div>
-                <h2>Complete all challenges</h2>
-                <p>
-                  Server-authored challenges (YOLO + landmarks). Pass each before
-                  the timer ends to unlock capture.
-                </p>
+                <Typography.Title level={5}>
+                  {customerName ? `Liveness for ${customerName}` : "Complete all challenges"}
+                </Typography.Title>
+                <Typography.Paragraph type="secondary">
+                  {caseReference ? `KYC reference: ${caseReference}. ` : ""}
+                  {assistedBy ? `${assistedBy} is assisting. ` : ""}
+                  You have up to 20 seconds for each instruction. Ask an
+                  assistant to help position the camera if needed.
+                </Typography.Paragraph>
               </div>
             </div>
 
-            <ol className="lv-challenges">
-              {challenges.map((c) => (
-                <li
-                  key={`${c.id}-${c.index}`}
-                  className={`lv-challenge ${
-                    c.state === "active"
-                      ? "is-active"
-                      : c.state === "passed"
-                        ? "is-passed"
-                        : c.state === "failed"
-                          ? "is-failed"
-                          : ""
-                  }`}
-                >
-                  <span className="lv-challenge-index" aria-hidden="true">
-                    {c.state === "passed" ? <CheckIcon /> : c.index + 1}
-                  </span>
-                  <div className="lv-challenge-meta">
-                    <span className="lv-challenge-title">{c.title}</span>
-                    <span className="lv-challenge-desc">{c.desc}</span>
-                  </div>
-                  <span
-                    className={`lv-badge ${
-                      c.state === "active"
-                        ? "is-active"
-                        : c.state === "passed"
-                          ? "is-passed"
-                          : c.state === "failed"
-                            ? "is-failed"
-                            : ""
-                    }`}
-                  >
-                    {statusLabel(c.state)}
-                  </span>
-                </li>
-              ))}
-            </ol>
+            <Steps
+              className="lv-challenges"
+              direction="vertical"
+              size="small"
+              current={Math.max(activeChallengeIndex, 0)}
+              items={challenges.map((challenge) => ({
+                title: challenge.title,
+                description: challenge.desc,
+                status:
+                  challenge.state === "passed"
+                    ? "finish"
+                    : challenge.state === "failed"
+                      ? "error"
+                      : challenge.state === "active"
+                        ? "process"
+                        : "wait",
+              }))}
+            />
 
-            <div className="lv-hint">
-              <strong>Enterprise mode.</strong> Face detection runs on the API
-              with YOLO; blink/nod/turn and anti-spoof are scored server-side.
-            </div>
+            <Alert
+              className="lv-hint"
+              type="info"
+              showIcon
+              title="Liveness verification"
+              description="Face detection, gestures, and anti-spoof checks are evaluated by the API."
+            />
           </aside>
 
           <section className="lv-stage-col">
             {lighting && showLive && (
-              <div className={`lv-lighting is-${lighting.level}`} role="status">
-                {lighting.message}
-              </div>
+              <Alert
+                className={`lv-lighting is-${lighting.level}`}
+                type={lighting.level === "dark" ? "warning" : "info"}
+                showIcon
+                banner
+                title={lighting.message}
+              />
             )}
 
             <div className="lv-stage">
@@ -454,108 +417,116 @@ export default function LivenessVerification() {
                     alt="Captured portrait"
                     className="lv-captured-img"
                   />
-                  <span className="lv-captured-badge">Captured</span>
+                  <Tag className="lv-captured-badge" color="success">Captured</Tag>
                 </>
               )}
 
               {timerActive && (
-                <div
-                  className={`lv-timer ${timerUrgent ? "is-urgent" : ""}`}
-                  aria-live="polite"
-                >
+                <Tag className={`lv-timer ${timerUrgent ? "is-urgent" : ""}`} color={timerUrgent ? "error" : "default"} aria-live="polite">
                   {secondsLeft}s
-                </div>
+                </Tag>
               )}
 
-              <div className="lv-stage-tools">
-                <button
-                  type="button"
-                  className={`lv-stage-tool ${mirrored ? "is-on" : ""}`}
+              <Space className="lv-stage-tools" size="small">
+                <Button
+                  type={mirrored ? "primary" : "default"}
+                  size="small"
+                  shape="circle"
+                  className="lv-stage-tool"
+                  icon={<SwapOutlined />}
                   onClick={() => setMirrored((v) => !v)}
                   aria-pressed={mirrored}
                   title={mirrored ? "Mirror on" : "Mirror off"}
-                >
-                  <MirrorIcon />
-                </button>
-                <button
-                  type="button"
+                />
+                <Button
                   className="lv-stage-tool"
+                  size="small"
+                  shape="circle"
+                  icon={<ReloadOutlined />}
                   onClick={onRestart}
-                  title="Restart"
-                >
-                  <RefreshIcon />
-                </button>
-              </div>
+                  title={onExit ? "Return to KYC" : "Restart session"}
+                  aria-label={onExit ? "Return to KYC" : "Restart session"}
+                />
+              </Space>
 
               {loading && (
                 <div className="lv-loader">
-                  <div className="lv-spinner" />
-                  <span>Connecting to liveness API…</span>
+                  <Spin description="Connecting to liveness API…" />
                 </div>
               )}
             </div>
 
-            <p
+            <Typography.Paragraph
               className={`lv-instruction ${error || failed ? "is-error" : ""}`}
               role="status"
               aria-live="polite"
             >
-              {!error && !failed && <EyeIcon />}
+              {!error && !failed && <EyeOutlined />}
               {instruction}
-            </p>
+            </Typography.Paragraph>
+            <Button
+              className="lv-speak"
+              onClick={speakInstruction}
+              disabled={!("speechSynthesis" in window)}
+            >
+              Read instruction aloud
+            </Button>
 
             <div className="lv-actions">
               {failed && showLive ? (
-                <button type="button" className="lv-btn lv-btn-primary" onClick={onRetry}>
-                  <RefreshIcon />
+                <Button type="primary" icon={<ReloadOutlined />} onClick={onRetry}>
                   Retry this challenge
-                </button>
+                </Button>
               ) : showLive ? (
-                <button
-                  type="button"
-                  className="lv-btn lv-btn-primary"
+                <Button
+                  type="primary"
+                  icon={<CameraOutlined />}
                   disabled={!verified}
                   onClick={onCapture}
                 >
-                  <CameraIcon />
                   Capture Portrait
-                </button>
+                </Button>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className="lv-btn lv-btn-secondary"
+                  <Button
+                    icon={<ReloadOutlined />}
                     onClick={onRetake}
                     disabled={confirmed}
                   >
-                    <RefreshIcon />
                     Retake
-                  </button>
+                  </Button>
                   {!confirmed ? (
-                    <button
-                      type="button"
-                      className="lv-btn lv-btn-primary"
+                    <Button
+                      type="primary"
+                      icon={<CheckCircleFilled />}
                       onClick={onConfirm}
                     >
-                      <CheckIcon />
                       Confirm
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
-                      className="lv-btn lv-btn-primary"
-                      onClick={downloadPortrait}
-                    >
-                      <DownloadIcon />
-                      Download
-                    </button>
+                    <>
+                      <Button
+                        icon={<DownloadOutlined />}
+                        onClick={downloadPortrait}
+                      >
+                        Download portrait
+                      </Button>
+                      {onComplete && (
+                        <Button
+                          type="primary"
+                          onClick={onComplete}
+                        >
+                          Continue to KYC result
+                        </Button>
+                      )}
+                    </>
                   )}
                 </>
               )}
             </div>
           </section>
-        </div>
-      </div>
-    </div>
+        </Card>
+      </Layout.Content>
+    </Layout>
   );
 }

@@ -11,7 +11,7 @@ from backend.app.adapters.db import get_db
 from backend.app.api.deps import get_session_service, settings_dep
 from backend.app.core.config import Settings
 from backend.app.core.errors import AppError
-from backend.app.core.security import require_api_key
+from backend.app.core.security import AuthenticatedUser, ensure_session_access, get_current_user
 from backend.app.domain.session_service import SessionService
 from backend.app.schemas.frame import FrameBase64Request
 from backend.app.schemas.session import SessionResponse
@@ -19,7 +19,6 @@ from backend.app.schemas.session import SessionResponse
 router = APIRouter(
     prefix="/v1/sessions",
     tags=["frames"],
-    dependencies=[Depends(require_api_key)],
 )
 
 
@@ -40,7 +39,9 @@ async def post_frame_multipart(
     db: Session = Depends(get_db),
     service: SessionService = Depends(get_session_service),
     settings: Settings = Depends(settings_dep),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict:
+    ensure_session_access(db, user, session_id)
     data = await file.read()
     frame = _decode_image(data, settings)
     return service.process_frame(db, session_id, frame)
@@ -53,7 +54,9 @@ def post_frame_json(
     db: Session = Depends(get_db),
     service: SessionService = Depends(get_session_service),
     settings: Settings = Depends(settings_dep),
+    user: AuthenticatedUser = Depends(get_current_user),
 ) -> dict:
+    ensure_session_access(db, user, session_id)
     raw = body.image_base64
     if "," in raw and raw.startswith("data:"):
         raw = raw.split(",", 1)[1]

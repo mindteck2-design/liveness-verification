@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.api.routes import frames, health, results, sessions
+from backend.app.api.routes import auth, frames, health, kyc, results, sessions
 from backend.app.core.config import get_settings
 from backend.app.core.errors import register_exception_handlers
 from backend.app.core.logging import setup_logging
-from backend.app.domain.models import init_db
+from backend.app.domain.kyc_seed import seed_demo_kyc_cases
+from backend.app.domain.models import get_session_factory, init_db
 from backend.app.inference.pipeline import init_pipeline
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -20,6 +24,12 @@ async def lifespan(_: FastAPI):
     settings.artifacts_path.mkdir(parents=True, exist_ok=True)
     settings.artifacts_path.parent.mkdir(parents=True, exist_ok=True)
     init_db(settings.database_url)
+    if settings.seed_demo_data:
+        with get_session_factory()() as db:
+            seeded_count = seed_demo_kyc_cases(db)
+            db.commit()
+        if seeded_count:
+            logger.info("Inserted %s synthetic demo KYC cases", seeded_count)
     init_pipeline(settings)
     yield
 
@@ -60,6 +70,8 @@ def create_app() -> FastAPI:
     app.include_router(sessions.router)
     app.include_router(frames.router)
     app.include_router(results.router)
+    app.include_router(kyc.router)
+    app.include_router(auth.router)
     return app
 
 

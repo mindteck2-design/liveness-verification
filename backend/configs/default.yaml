@@ -1,7 +1,6 @@
 app:
   name: verifly-liveness
   env: development
-  api_key: change-me-in-production
   cors_origins:
     - http://localhost:5173
     - http://127.0.0.1:5173
@@ -13,7 +12,7 @@ server:
   port: 8000
 
 session:
-  challenge_seconds: 12
+  challenge_seconds: 20
   challenge_count: 6
   align_stable_ms: 1000
   max_frame_bytes: 2500000

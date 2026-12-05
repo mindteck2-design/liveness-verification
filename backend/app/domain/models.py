@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -79,6 +80,68 @@ class LivenessSession(Base):
 
     events: Mapped[list[ChallengeEvent]] = relationship(back_populates="session")
     frames: Mapped[list[FrameEvent]] = relationship(back_populates="session")
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(String(120), index=True)
+    role: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class KycUser(Base):
+    __tablename__ = "kyc_users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class KycCase(Base):
+    __tablename__ = "kyc_cases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    customer_id: Mapped[str] = mapped_column(String(80), index=True)
+    customer_name: Mapped[str] = mapped_column(String(160))
+    date_of_birth: Mapped[date] = mapped_column(Date)
+    mobile_number: Mapped[str] = mapped_column(String(32))
+    kyc_reference: Mapped[str] = mapped_column(String(100), index=True)
+    consented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    assistance_mode: Mapped[str] = mapped_column(String(16), default="self")
+    assisted_by: Mapped[str] = mapped_column(String(120), default="")
+    liveness_session_id: Mapped[str] = mapped_column(
+        ForeignKey("sessions.id"), index=True
+    )
+    review_status: Mapped[str] = mapped_column(String(24), default="open")
+    review_reason: Mapped[str] = mapped_column(String(120), default="")
+    review_notes: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    liveness_session: Mapped[LivenessSession] = relationship()
+    events: Mapped[list[KycCaseEvent]] = relationship(back_populates="kyc_case")
+
+
+class KycCaseEvent(Base):
+    __tablename__ = "kyc_case_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("kyc_cases.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(64))
+    actor: Mapped[str] = mapped_column(String(120), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    kyc_case: Mapped[KycCase] = relationship(back_populates="events")
 
 
 class ChallengeEvent(Base):
